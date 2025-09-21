@@ -1,0 +1,75 @@
+/* Layout responsivo melhorado */
+.mainContent {
+  transition: margin-left 0.3s ease;
+  min-width: 0; /* Previne overflow em flex items */
+}
+
+/* Desktop */
+@media (min-width: 1024px) {
+  .mainContent {
+    margin-left: 280px;
+  }
+  
+  .mainContent.collapsed {
+    margin-left: 70px;
+  }
+}
+
+/* Mobile e Tablet */
+@media (max-width: 1023.98px) {
+  .mainContent {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+  
+  /* Ajustar padding do main em mobile */
+  .mainContent main {
+    padding-top: 70px !important; /* Espaço para o botão do menu */
+  }
+}
+
+/* Melhorar responsividade de tabelas */
+.tableResponsive {
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+@media (max-width: 768px) {
+  .tableResponsive {
+    font-size: 0.875rem;
+  }
+  
+  .tableResponsive th,
+  .tableResponsive td {
+    padding: 0.5rem 0.25rem;
+  }
+  
+  .tableResponsive .btn {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+  }
+}
+
+/* Otimizações para performance em mobile */
+.mainContent {
+  will-change: margin-left;
+  transform: translateZ(0); /* Force hardware acceleration */
+}
+
+/* Smooth scrolling para melhor UX */
+.mainContent main {
+  scroll-behavior: smooth;
+}
+
+/* Loading states */
+.loading {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* Accessibility improvements */
+@media (prefers-reduced-motion: reduce) {
+  .mainContent {
+    transition: none;
+  }
+}

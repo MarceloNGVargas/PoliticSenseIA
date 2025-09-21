@@ -1,0 +1,366 @@
+
+// Schema do PoliticSenseIA - Sistema de Gestão Política Multi-Tenant
+// Desenvolvido com NextJS 14 + Prisma + PostgreSQL
+
+generator client {
+    provider = "prisma-client-js"
+    binaryTargets = ["native", "linux-musl-arm64-openssl-3.0.x"]
+}
+
+datasource db {
+    provider = "sqlite"
+    url      = env("DATABASE_URL")
+}
+
+// ===== PLATAFORMA MULTI-TENANT =====
+model Platform {
+  id            String   @id @default(cuid())
+  name          String   // Nome da Plataforma
+  slug          String   @unique // URL amigável (ex: joao-silva)
+  description   String?  // Descrição da plataforma
+  logoUrl       String?  // Logo da plataforma
+  primaryColor  String   @default("#1e40af") // Cor primária personalizada
+  isActive      Boolean  @default(true)
+  subscriptionPlan String @default("BASIC") // BASIC, PRO, ENTERPRISE
+  maxUsers      Int      @default(10)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relacionamentos
+  users         User[]
+  politicians   Politico[]
+  collaborators Colaborador[]
+  assessors     Assessor[]
+  activities    Activity[]
+  meetings      Meeting[]
+  expenses      Expense[]
+  donations     Donation[]
+  electoralData ElectoralData[]
+  
+  @@map("platforms")
+}
+
+// ===== AUTENTICAÇÃO E USUÁRIOS =====
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  fullName      String
+  userType      UserType  @default(COLABORADOR)
+  isActive      Boolean   @default(true)
+  isMaster      Boolean   @default(false)
+  approvalStatus ApprovalStatus @default(APROVADO) // Masters são aprovados automaticamente
+  approvedAt    DateTime?
+  approvedBy    String?
+  platformId    String?   // NULL para usuários master
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+
+  // Relacionamentos
+  platform      Platform? @relation(fields: [platformId], references: [id])
+  accounts      Account[]
+  sessions      Session[]
+  colaborador   Colaborador?
+  politico      Politico?
+  assessor      Assessor?
+  activities    Activity[]
+  expenses      Expense[]
+  donations     Donation[]
+  meetingsOrganized Meeting[] @relation("MeetingOrganizer")
+  meetingsAttended  Meeting[] @relation("MeetingAttendees")
+  approvalRequests UserApprovalRequest[] @relation("ApprovalRequester")
+  approvalsGiven   UserApprovalRequest[] @relation("ApprovalGiver")
+  
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String  @map("user_id")
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id")
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verificationtokens")
+}
+
+enum UserType {
+  POLITICO
+  AVALIADOR
+  ASSESSOR
+  COLABORADOR
+}
+
+enum ApprovalStatus {
+  PENDENTE
+  APROVADO
+  REJEITADO
+}
+
+
+
+// ===== DADOS ELEITORAIS =====
+model ElectoralData {
+  id                String   @id @default(cuid())
+  platformId        String
+  year              Int      // Ano da eleição
+  totalVoters       Int      // Total de eleitores
+  validVotes        Int?     // Votos válidos
+  blankVotes        Int?     // Votos em branco
+  nullVotes         Int?     // Votos nulos
+  abstentions       Int?     // Abstenções
+  politicoVotes     Int?     // Votos do político desta plataforma
+  politicoPosition  Int?     // Posição do político (1º, 2º, etc.)
+  electionType      String   // MUNICIPAL, ESTADUAL, FEDERAL
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relacionamentos
+  platform Platform @relation(fields: [platformId], references: [id])
+  
+  @@unique([platformId, year, electionType])
+  @@map("electoral_data")
+}
+
+// ===== POLÍTICOS =====
+model Politico {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  platformId      String
+  registrationNumber String @unique
+  party           String   // Partido político
+  position        String   // Cargo: Vereador, Prefeito, Deputado, etc.
+  biography       String?
+  socialMedia     String? // JSON com redes sociais
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relacionamentos
+  user          User @relation(fields: [userId], references: [id])
+  platform      Platform @relation(fields: [platformId], references: [id])
+  collaborators Colaborador[]
+  assessors     Assessor[]
+  meetings      Meeting[]
+  expenses      Expense[]
+  donations     Donation[]
+  
+  @@map("politicians")
+}
+
+model Colaborador {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  platformId    String
+  registrationNumber String @unique
+  politicoId    String
+  role          String   // Função: Coordenador, Operador, etc.
+  salary        Float?
+  isActive      Boolean  @default(true)
+  isBlocked     Boolean  @default(false) // Pode ser bloqueado por assessores
+  blockedAt     DateTime?
+  blockedBy     String?  // ID do assessor que bloqueou
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relacionamentos
+  user          User @relation(fields: [userId], references: [id])
+  platform      Platform @relation(fields: [platformId], references: [id])
+  politico      Politico @relation(fields: [politicoId], references: [id])
+  activities    Activity[]
+  expenses      Expense[]
+  
+  @@map("collaborators")
+}
+
+model Assessor {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  platformId    String
+  registrationNumber String @unique
+  politicoId    String
+  position      String   // Cargo: Assessor Chefe, Assessor Técnico, etc.
+  department    String?  // Departamento/Área
+  salary        Float?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relacionamentos
+  user          User @relation(fields: [userId], references: [id])
+  platform      Platform @relation(fields: [platformId], references: [id])
+  politico      Politico @relation(fields: [politicoId], references: [id])
+  
+  @@map("assessors")
+}
+
+// ===== SISTEMA DE APROVAÇÃO =====
+model UserApprovalRequest {
+  id            String         @id @default(cuid())
+  requesterId   String
+  approverId    String?
+  platformId    String?        // Para qual plataforma a solicitação é
+  userType      UserType
+  status        ApprovalStatus @default(PENDENTE)
+  requestData   String         // JSON com dados do usuário solicitado
+  requestReason String?        // Motivo da solicitação
+  approvalNotes String?        // Notas do aprovador
+  emailSent     Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  approvedAt    DateTime?
+
+  // Relacionamentos
+  requester     User @relation("ApprovalRequester", fields: [requesterId], references: [id])
+  approver      User? @relation("ApprovalGiver", fields: [approverId], references: [id])
+  
+  @@map("user_approval_requests")
+}
+
+// ===== ATIVIDADES =====
+model Activity {
+  id            String      @id @default(cuid())
+  platformId    String
+  userId        String
+  colaboradorId String?
+  title         String
+  description   String?
+  type          String      // Reunião, Visita, Evento, etc.
+  status        String      @default("PLANEJADA") // PLANEJADA, EM_ANDAMENTO, CONCLUIDA, CANCELADA
+  address       String?
+  startDate     DateTime
+  endDate       DateTime?
+  participants  String? // JSON com participantes
+  notes         String?
+  attachments   String? // JSON com anexos
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  // Relacionamentos
+  platform     Platform @relation(fields: [platformId], references: [id])
+  user         User @relation(fields: [userId], references: [id])
+  colaborador  Colaborador? @relation(fields: [colaboradorId], references: [id])
+  
+  @@map("activities")
+}
+
+// ===== REUNIÕES =====
+model Meeting {
+  id            String   @id @default(cuid())
+  platformId    String
+  organizerId   String
+  politicoId    String?
+  title         String
+  description   String?
+  type          String   // Pública, Interna, Online, etc.
+  status        String   @default("AGENDADA") // AGENDADA, EM_ANDAMENTO, CONCLUIDA, CANCELADA
+  address       String?
+  meetingDate   DateTime
+  duration      Int?     // Duração em minutos
+  maxParticipants Int?
+  isPublic      Boolean  @default(false)
+  agenda        String?
+  minutes       String? // Ata da reunião
+  attachments   String? // JSON com anexos
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relacionamentos
+  platform     Platform @relation(fields: [platformId], references: [id])
+  organizer    User @relation("MeetingOrganizer", fields: [organizerId], references: [id])
+  politico     Politico? @relation(fields: [politicoId], references: [id])
+  attendees    User[] @relation("MeetingAttendees")
+  
+  @@map("meetings")
+}
+
+// ===== DESPESAS =====
+model Expense {
+  id            String   @id @default(cuid())
+  platformId    String
+  userId        String
+  politicoId    String?
+  colaboradorId String?
+  title         String
+  description   String?
+  category      String   // Alimentação, Transporte, Material, etc.
+  amount        Float
+  expenseDate   DateTime
+  paymentMethod String?  // Dinheiro, PIX, Cartão, etc.
+  receipt       String?  // URL do comprovante
+  status        String   @default("PENDENTE") // PENDENTE, APROVADA, REJEITADA
+  approvedBy    String?
+  approvedAt    DateTime?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relacionamentos
+  platform     Platform @relation(fields: [platformId], references: [id])
+  user         User @relation(fields: [userId], references: [id])
+  politico     Politico? @relation(fields: [politicoId], references: [id])
+  colaborador  Colaborador? @relation(fields: [colaboradorId], references: [id])
+  
+  @@map("expenses")
+}
+
+// ===== DOAÇÕES =====
+model Donation {
+  id            String   @id @default(cuid())
+  platformId    String
+  userId        String
+  politicoId    String?
+  donorName     String
+  donorEmail    String?
+  donorPhone    String?
+  donorDocument String?  // CPF/CNPJ
+  amount        Float
+  donationType  String   // Dinheiro, Bens, Serviços
+  description   String?
+  donationDate  DateTime
+  receipt       String?  // URL do comprovante
+  status        String   @default("CONFIRMADA") // PENDENTE, CONFIRMADA, CANCELADA
+  isAnonymous   Boolean  @default(false)
+  campaign      String?  // Campanha relacionada
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relacionamentos
+  platform     Platform @relation(fields: [platformId], references: [id])
+  user         User @relation(fields: [userId], references: [id])
+  politico     Politico? @relation(fields: [politicoId], references: [id])
+  
+  @@map("donations")
+}
+
